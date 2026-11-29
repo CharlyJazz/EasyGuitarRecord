@@ -5,13 +5,23 @@ import { C, FPS } from "./estilo.ts";
 import type { Idioma } from "./i18n.ts";
 import { Subtitulo } from "./ui/comunes.tsx";
 import { ESCENAS } from "./escenas/index.tsx";
+import { z } from "zod";
+import { ColorProvider, colorSchema } from "./color.tsx";
 
 // Video armado desde src/guion.json: cada versión = { audio, segmentos[] }. Cada segmento es una escena con
 // desde/hasta (s), voz es/en, y opcionalmente `tiempos` (inicio de cada frase) y `marcas` (animación atada a palabras).
 // Las escenas se registran por id en src/escenas/index.tsx. Flujo completo en agents/README.md.
 
 export type Version = keyof typeof guion;
-export type Props = { idioma: Idioma; version: Version; subtitulos: boolean };
+// `color`: corrección de las tomas (luz cálida del estudio, ver src/color.tsx). El schema hace que el Studio
+// muestre los props como controles editables.
+export const propsSchema = z.object({
+  idioma: z.enum(["es", "en"]),
+  version: z.enum(Object.keys(guion) as [Version, ...Version[]]),
+  subtitulos: z.boolean(),
+  color: colorSchema,
+});
+export type Props = { idioma: Idioma; version: Version; subtitulos: boolean; color: z.infer<typeof colorSchema> };
 
 type Segmento = {
   id: string; desde: number; hasta: number; momento: string;
@@ -32,7 +42,8 @@ const Fundido: React.FC<{ children: React.ReactNode; sin?: boolean }> = ({ child
 
 // Audio: en el Studio suena guion.audio (la mezcla de tools/mezcla.py); en el render final se pone con ffmpeg
 // (tools/render.mjs), no con Remotion: su AAC atrasa el audio 42,7 ms.
-export const Video: React.FC<Props> = ({ idioma, version, subtitulos }) => (
+export const Video: React.FC<Props> = ({ idioma, version, subtitulos, color }) => (
+  <ColorProvider color={color}>
   <AbsoluteFill style={{ background: C.fondo }}>
     {g(version).audio && <Audio src={`${staticFile(g(version).audio!)}?v=${g(version).audioVersion ?? 0}`} />}
     {g(version).segmentos.map((s, i) => {
@@ -50,4 +61,5 @@ export const Video: React.FC<Props> = ({ idioma, version, subtitulos }) => (
       );
     })}
   </AbsoluteFill>
+  </ColorProvider>
 );

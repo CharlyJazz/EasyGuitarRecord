@@ -22,6 +22,7 @@ se aprendió haciendo videos reales está acá, en texto que cualquier agente pu
 | 5. Montar | Proyecto Remotion desde la base compartida | [nuevo-video-remotion](skills/nuevo-video-remotion/SKILL.md) |
 | 6. Música | Backing en loop, licks en la grilla, ducking bajo la voz | [mezcla-y-backing](skills/mezcla-y-backing/SKILL.md) |
 | 7. Cortes y formatos | Smart cut sin desfase (`tools/cortar_toma.py`, busca el silencio solo), iPhone HEVC/VFR → CFR, ×2 | [ffmpeg-cortes-y-formatos](skills/ffmpeg-cortes-y-formatos/SKILL.md) |
+| 7b. Color (**obligatorio**) | Luz cálida del estudio → todo amarillo: medir con `balance_blancos.py`, Gain R/G/B en `src/color.tsx` | [color-luz-calida](skills/color-luz-calida/SKILL.md) |
 | 8. Revisar | "OCR de video": qué pasa en cada segundo, tapar intrusos | [revisar-video](skills/revisar-video/SKILL.md) |
 | 9. Render | Audio por ffmpeg (Remotion lo atrasa 42,7 ms), −14 LUFS, QA liviano | [render-y-qa](skills/render-y-qa/SKILL.md) |
 | 10. Publicar | Textos para TikTok / Reels / Shorts | [textos-redes](skills/textos-redes/SKILL.md) |
@@ -54,3 +55,10 @@ de audio/render. Se **copia** fuera del repo para cada video nuevo (ver la skill
 4. **Mientras se itera, renders livianos**; el final solo con un "aprobado".
 5. **Cortar solo lo pedido** y citar antes la frase exacta que sale y la que queda.
 6. Las frases y decisiones artísticas son del creador; el agente propone borradores.
+7. **Cada final va a "Videos listos".** Al dejar el render en `transferencias/`, registrarlo con
+   `POST /api/videos-listos` `{ titulo, archivo, texto }`: `archivo` es el nombre dentro de
+   `transferencias/`, y `texto` es uno solo para TikTok, YouTube e Instagram (español e inglés en el
+   mismo texto, 4 hashtags). El texto lleva SIEMPRE una línea que empieza con 🎼, antes de los
+   hashtags: `🎼 Tab: <url>` si se tiene la URL de la tab publicada (mandarla también en `tab`), o
+   `🎼 Pide la tab en los comentarios · Ask for tabs 👇`. El video cierra con el cartel "ASK FOR TABS"
+   (`AskForTabs` del editor de Remotion, va solo en todas las sesiones). El creador los sube cuando puede y los saca con "Listo" en `videos.html`.

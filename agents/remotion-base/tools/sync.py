@@ -37,11 +37,31 @@ VENTANA_S = 4.0  # ventanas para medir la deriva
 BUSQUEDA_S = 0.25  # cuánto se aleja como máximo cada ventana del offset global
 
 
+def inicio_audio(ruta: Path) -> float:
+    """Cuánto arranca el audio después del inicio del contenedor (s). Los cortes de cortar_toma.py
+    dejan el primer paquete de audio a +3..17 ms del primer cuadro: si no se compensa, el audio
+    decodificado se lee como si empezara en t=0 y todo el resultado queda corrido ese tanto."""
+    def probe(*sel):
+        r = subprocess.run(["ffprobe", "-v", "error", *sel, "-of", "csv=p=0", str(ruta)],
+                           capture_output=True, text=True).stdout.strip().splitlines()
+        try:
+            return float(r[0].strip(","))
+        except (IndexError, ValueError):
+            return 0.0
+    return probe("-select_streams", "a:0", "-show_entries", "stream=start_time") - probe("-show_entries", "format=start_time")
+
+
 def decodificar(ruta: Path) -> np.ndarray:
     cmd = ["ffmpeg", "-v", "error", "-i", str(ruta), "-map", "0:a:0",
            "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"]
     crudo = subprocess.run(cmd, capture_output=True, check=True).stdout
-    return np.frombuffer(crudo, dtype=np.float32).astype(np.float64)
+    x = np.frombuffer(crudo, dtype=np.float32).astype(np.float64)
+    corrimiento = int(round(inicio_audio(ruta) * SR))
+    if corrimiento > 0:  # el audio empieza tarde: rellenar adelante para que la muestra 0 sea t=0 del contenedor
+        x = np.concatenate([np.zeros(corrimiento), x])
+    elif corrimiento < 0:
+        x = x[-corrimiento:]
+    return x
 
 
 def gcc_phat(ref: np.ndarray, sig: np.ndarray, max_lag: int | None = None, centro: int = 0):

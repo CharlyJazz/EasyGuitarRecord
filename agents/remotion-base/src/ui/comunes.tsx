@@ -1,4 +1,5 @@
 import React from "react";
+import { useColorToma } from "../color.tsx";
 import { AbsoluteFill, OffthreadVideo, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { C, FPS, FUENTE, MONO } from "../estilo.ts";
 
@@ -91,11 +92,13 @@ export const Toma: React.FC<{ archivo: string | null | undefined; descripcion: s
   archivo, descripcion, estilo, desdeSeg = 0,
 }) => {
   const { fps } = useVideoConfig();
+  const [filtro, estiloColor] = useColorToma(); // luz cálida del estudio: ver src/color.tsx
   const base: React.CSSProperties = { position: "absolute", overflow: "hidden", borderRadius: 28, ...estilo };
   if (archivo)
     return (
       <div style={base}>
-        <OffthreadVideo src={staticFile(`tomas/${archivo}`)} startFrom={Math.round(desdeSeg * fps)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        {filtro}
+        <OffthreadVideo src={staticFile(`tomas/${archivo}`)} startFrom={Math.round(desdeSeg * fps)} style={{ width: "100%", height: "100%", objectFit: "cover", ...estiloColor }} />
       </div>
     );
   return null; // sin archivo no se dibuja nada (antes: recuadro "TOMA" de placeholder)

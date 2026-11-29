@@ -77,6 +77,10 @@ El caso más común, hecho de punta a punta así (60 s, final verificado):
    `public/audio/telefono.wav` (`-map 0:a`), que es la referencia para sincronizar y el audio provisorio del Studio.
 4. **Una escena `toma`** a pantalla completa (`OffthreadVideo` muted, `objectFit: cover`, `startFrom` según
    el `inicioSeg` de la escena) y un solo segmento en `guion.json` de 0 a la duración del corte.
+4b. **Color (obligatorio):** `tools/balance_blancos.py public/tomas/toma.mp4` → pegar `COLOR_TOMA` en
+   `src/color.tsx` y verificar la pared en un still renderizado (skill `color-luz-calida`). La luz del
+   estudio es cálida: sin esto todas las tomas salen amarillas.
+   La escena `toma` tiene que llevar `useColorToma()` en su `OffthreadVideo`.
 5. **Audio de la DAW**: `tools/sync.py CORTE.mp4 EXPORT.mp3 --wav public/audio/mezcla-<version>.wav --no-mp4`
    (skill `sincronizar-audio-video`). En `guion.json`, `audio` apunta a esa mezcla y se sube `audioVersion`.
 6. **Fundido final** (si lo piden, p. ej. "desde 0:50 fade out video y sonido"):
