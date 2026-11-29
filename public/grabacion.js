@@ -41,6 +41,11 @@ export function crearGrabador({ alEstado }) {
   let formato = elegirFormato(false);
   let grabador = null;
   let arranque = 0;
+  // Entre stop() y el "guardar" la toma ya no esta "grabando", y el reintento de
+  // monitor.js arrancaba la siguiente en ese hueco: su "iniciar" le llegaba al
+  // servidor antes que el "guardar", que descartaba la toma buena y guardaba la
+  // nueva, vacia. Mientras se cierra una, no se abre otra.
+  let cerrando = false;
 
   const socket = crearSocket({
     ruta: "/grabacion",
@@ -53,6 +58,7 @@ export function crearGrabador({ alEstado }) {
           bytes: msg.bytes,
           metodo: msg.metodo,
           detalle: msg.detalle,
+          alerta: msg.alerta,
         });
       } else if (msg.type === "procesando") {
         alEstado({ estado: "procesando" });
@@ -89,6 +95,7 @@ export function crearGrabador({ alEstado }) {
     },
 
     iniciar(stream) {
+      if (cerrando) return false;
       // El formato se decide aca y no al cargar el modulo: depende de si el
       // telefono mando microfono en esta sesion.
       formato = elegirFormato(stream.getAudioTracks().length > 0) || formato;
@@ -131,14 +138,18 @@ export function crearGrabador({ alEstado }) {
       const ese = grabador;
       grabador = null;
       arranque = 0;
-
-      if (ese.state !== "inactive") {
-        await new Promise((r) => {
-          ese.addEventListener("stop", r, { once: true });
-          ese.stop();
-        });
+      cerrando = true;
+      try {
+        if (ese.state !== "inactive") {
+          await new Promise((r) => {
+            ese.addEventListener("stop", r, { once: true });
+            ese.stop();
+          });
+        }
+        socket.enviar({ type: accion });
+      } finally {
+        cerrando = false;
       }
-      socket.enviar({ type: accion });
     },
   };
 }

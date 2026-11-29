@@ -64,6 +64,15 @@ const NORMALIZAR = process.env.NORMALIZAR !== "0";
 const GANANCIA_MAXIMA_DB = 40;
 const LUFS_SILENCIO = -70;
 
+// Control de ritmo: la imagen y el audio de una toma tienen que durar lo mismo.
+// El 27/11 dos tomas largas salieron con la imagen comprimida x1,984 (imagen
+// 268,8 s contra audio 533,3 s: ~15 cuadros reales por segundo marcados como 30)
+// mientras la PC estaba tomada por un render de Remotion. Ninguna se puede
+// sincronizar despues, asi que se avisa al guardar para regrabar en el momento.
+const TOLERANCIA_RITMO_S = 1;      // tomas cortas: hasta 1 s de diferencia es normal
+const TOLERANCIA_RITMO_REL = 0.02; // tomas largas: hasta un 2 %
+const FFPROBE = process.env.FFPROBE || FFMPEG.replace(/ffmpeg(\.exe)?$/i, "ffprobe$1");
+
 let disponible = null;
 
 export function hayFfmpeg() {
@@ -110,6 +119,51 @@ function correr(args) {
     p.on("error", (e) => resolve({ ok: false, err: e.message }));
     p.on("close", (code) => resolve({ ok: code === 0, err: err.trim().split("\n").slice(-3).join(" ") }));
   });
+}
+
+// Duracion real de imagen y audio, recorriendo los paquetes: sirve tambien con
+// el crudo fragmentado (fMP4), donde el contenedor declara duration=0.
+// Devuelve null si no hay ffprobe o falla: el control es un aviso, no un bloqueo.
+export function medirDuraciones(archivo) {
+  return new Promise((resolve) => {
+    let p;
+    try {
+      p = spawn(FFPROBE, ["-v", "error", "-show_entries", "packet=codec_type,pts_time,duration_time",
+        "-of", "csv=p=0", archivo], { stdio: ["ignore", "pipe", "ignore"] });
+    } catch { return resolve(null); }
+    const rango = { video: [Infinity, -Infinity], audio: [Infinity, -Infinity] };
+    let resto = "";
+    const leer = (texto) => {
+      const lineas = (resto + texto).split("\n");
+      resto = lineas.pop();
+      for (const l of lineas) {
+        const [tipo, pts, dur] = l.trim().split(",");
+        const r = rango[tipo];
+        const t = Number(pts);
+        if (!r || !Number.isFinite(t)) continue;
+        r[0] = Math.min(r[0], t);
+        r[1] = Math.max(r[1], t + (Number(dur) || 0));
+      }
+    };
+    p.stdout.on("data", (d) => leer(d.toString()));
+    p.on("error", () => resolve(null));
+    p.on("close", (code) => {
+      leer("\n");
+      if (code !== 0) return resolve(null);
+      const largo = ([a, b]) => (b > a ? b - a : null);
+      resolve({ video: largo(rango.video), audio: largo(rango.audio) });
+    });
+  });
+}
+
+const seg = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+
+// null si imagen y audio coinciden; si no, el texto de la alerta.
+export function revisarRitmo(d) {
+  if (!d || !d.video || !d.audio) return null;
+  if (Math.abs(d.audio - d.video) <= Math.max(TOLERANCIA_RITMO_S, TOLERANCIA_RITMO_REL * d.audio)) return null;
+  return `la imagen dura ${seg(d.video)} y el audio ${seg(d.audio)} (x${(d.audio / d.video).toFixed(2)}): ` +
+    "no se va a poder sincronizar, regrabala";
 }
 
 // El microfono se pide con autoGainControl en false (phone.js): el AGC de iOS
@@ -187,6 +241,10 @@ export async function finalizarToma(parcial, destinoBase) {
   // La sincronizacion se arregla del lado del video, no moviendo el audio: el
   // filtro de volumen no cambia ni un tiempo. El del WebM es Opus y no entra en
   // un MP4, asi que ese se recodifica siempre.
+  // Se mide el crudo ANTES de convertir: si la toma sale rota, esto dice si ya
+  // llego asi del navegador o si la rompio la conversion.
+  const ritmoCrudo = await medirDuraciones(parcial);
+
   const { audio, nota } = await argsDeAudio(parcial, esWebm);
   const conNota = (texto) => (nota ? `${texto}; ${nota}` : texto);
 
@@ -219,8 +277,14 @@ export async function finalizarToma(parcial, destinoBase) {
 
     fs.unlinkSync(parcial);
 
+    const alerta = revisarRitmo(await medirDuraciones(destino));
+    const ritmo = alerta && ritmoCrudo
+      ? { alerta, crudo: `crudo: imagen ${seg(ritmoCrudo.video ?? 0)} / audio ${seg(ritmoCrudo.audio ?? 0)}` }
+      : alerta ? { alerta } : {};
+
     if (!encoder) {
       return {
+        ...ritmo,
         destino,
         metodo: "remux",
         detalle: conNota(ultimoError
@@ -229,6 +293,7 @@ export async function finalizarToma(parcial, destinoBase) {
       };
     }
     return {
+      ...ritmo,
       destino,
       metodo: "cfr",
       detalle: conNota(`${FPS_SALIDA} fps constantes (${encoder})`),

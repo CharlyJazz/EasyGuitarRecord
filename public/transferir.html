@@ -51,6 +51,17 @@
     .nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
               white-space: nowrap; }
     .chico { flex: none; }
+    /* Lista de la carpeta: miniatura fija a la izquierda (primer cuadro si es
+       video, sin reproducir), el texto ocupa lo que sobra. */
+    .texto { flex: 1; min-width: 0; }
+    .mini { flex: none; position: relative; width: 56px; height: 56px; border-radius: 8px;
+            overflow: hidden; background: #1f1f1f; }
+    .mini img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .mini.sin { display: flex; align-items: center; justify-content: center;
+                color: #7a7a7a; font-size: 11px; font-weight: 700; }
+    .mini .marca { position: absolute; left: 3px; bottom: 3px; padding: 1px 4px;
+                   border-radius: 4px; background: #000b; color: #fff; font-size: 9px;
+                   font-weight: 700; letter-spacing: .3px; }
     .meta { color: #8a8a8a; font-size: 12px; margin-top: 3px; }
     .meta.malo { color: #ff8080; }
     .meta.bueno { color: #6bd48a; }
@@ -76,6 +87,7 @@
   <nav class="volver">
     <a href="monitor.html">Monitor (PC)</a>
     <a href="phone.html">Camara (telefono)</a>
+    <a href="videos.html">Videos listos</a>
   </nav>
 
   <h1>Transferencias</h1>

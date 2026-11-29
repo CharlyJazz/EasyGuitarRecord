@@ -11,6 +11,7 @@ import { fileURLToPath } from "url";
 import { finalizarToma, hayFfmpeg } from "./remux.js";
 import { montarTransferencias } from "./transferencias.js";
 import { montarEditor } from "./editor.js";
+import { montarVideosListos } from "./videosListos.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -249,6 +250,7 @@ app.get("/api/grabaciones", (req, res) => {
 });
 
 montarTransferencias(app, { carpeta: TRANSFERENCIAS, log });
+montarVideosListos(app, { datos: path.join(__dirname, "datos"), transferencias: TRANSFERENCIAS, log });
 montarEditor(app, {
   raiz: EDITOR,
   carpetas: { grabaciones: GRABACIONES, transferencias: TRANSFERENCIAS },
@@ -413,12 +415,14 @@ function manejarGrabacion(ws, origen) {
         const nombre = path.basename(r.destino);
         log(origen, `guardado: ${nombre} (${(total / 1e6).toFixed(1)} MB, ${r.metodo})` +
           (r.detalle ? ` -- ${r.detalle}` : ""));
+        if (r.alerta) log(origen, `ALERTA toma rota: ${nombre}: ${r.alerta}${r.crudo ? ` (${r.crudo})` : ""}`);
         enviar(ws, {
           type: "guardado",
           archivo: nombre,
           bytes: total,
           metodo: r.metodo,
           detalle: r.detalle,
+          alerta: r.alerta ?? null,
         });
       });
       return;

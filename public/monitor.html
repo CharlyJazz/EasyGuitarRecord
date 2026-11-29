@@ -126,6 +126,19 @@
     #aviso.bueno { background: rgba(25,120,50,.92); }
     #aviso.malo { background: rgba(150,20,20,.92); }
 
+    /* Confirmacion de un gesto: se lee de lejos, con la guitarra encima. El
+       aviso chico se perdia y se repetia el pulgar. */
+    #confirmacion { position: fixed; inset: 0; left: var(--galeria); display: flex;
+                    align-items: center; justify-content: center; pointer-events: none;
+                    font-size: 88px; font-weight: 700; letter-spacing: 2px;
+                    text-shadow: 0 4px 24px rgba(0,0,0,.8);
+                    box-shadow: inset 0 0 0 14px transparent;
+                    opacity: 0; transition: opacity .5s; }
+    #confirmacion.visible { opacity: 1; transition: none; }
+    #confirmacion.bueno { color: #6ef08f; box-shadow: inset 0 0 0 14px rgba(40,200,90,.85); }
+    #confirmacion.malo { color: #ff7a7a; box-shadow: inset 0 0 0 14px rgba(220,40,40,.85); }
+    #confirmacion.neutro { color: #fff; font-size: 48px; }
+
     /* Ultimo recurso si el navegador igual se niega a reproducir solo. */
     #tocarParaVer { position: fixed; inset: 0; display: none;
                     align-items: center; justify-content: center;
@@ -162,6 +175,7 @@
     <span class="separador"></span>
     <a class="enlace" href="transferir.html" title="Pasar archivos entre el telefono y la PC">Transferencias</a>
     <a class="enlace" href="editor.html" title="Sincronizar video + audio de FL y editarlo en Remotion">Editor</a>
+    <a class="enlace" href="videos.html" title="Videos terminados con su texto, para subir a las redes">Videos listos</a>
     <button id="btnGestos" title="Prender o apagar el reconocimiento de gestos">Gestos</button>
     <button id="btnGaleria" title="Tecla V">Galeria</button>
     <button id="btnStats" title="Tecla S">Estadisticas</button>
@@ -173,6 +187,7 @@
 
   <div id="rec"><span id="punto"></span><span id="reloj">0:00</span></div>
   <div id="aviso"></div>
+  <div id="confirmacion"></div>
   <div id="tocarParaVer">Hacé clic para ver el video</div>
 
   <div id="gestos">

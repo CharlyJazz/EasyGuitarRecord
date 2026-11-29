@@ -5,6 +5,25 @@
 // File tal cual como cuerpo (`xhr.send(file)`), que ademas es streaming: el
 // archivo no se carga entero en memoria del telefono.
 
+// ------------------------------------------------------------- diagnostico
+// Manda cada paso a la terminal del server (/api/log): en el telefono no hay
+// consola a mano, y sin esto una subida que muere antes del POST no deja rastro.
+function diag(...partes) {
+  const linea = partes.map((p) => (typeof p === "string" ? p : JSON.stringify(p))).join(" ");
+  try {
+    const cuerpo = JSON.stringify({ etiqueta: "transferir", version: "diag", lineas: [linea] });
+    if (!navigator.sendBeacon?.("/api/log", new Blob([cuerpo], { type: "application/json" }))) {
+      fetch("/api/log", { method: "POST", headers: { "content-type": "application/json" },
+        body: cuerpo, keepalive: true }).catch(() => {});
+    }
+  } catch {}
+}
+window.addEventListener("error", (e) => diag("ERROR js:", e.message, `${e.filename}:${e.lineno}`));
+window.addEventListener("unhandledrejection", (e) => diag("ERROR promesa:", String(e.reason)));
+window.addEventListener("pagehide", (e) => diag("pagehide persisted=" + e.persisted));
+document.addEventListener("visibilitychange", () => diag("visibilidad:", document.visibilityState));
+diag("cargada", performance.getEntriesByType("navigation")[0]?.type || "?", navigator.userAgent);
+
 const cola = document.getElementById("cola");
 const vacioCola = document.getElementById("vacioCola");
 const lista = document.getElementById("lista");
@@ -141,7 +160,11 @@ function subir(archivo) {
       resolve();
     };
 
+    xhr.upload.onloadstart = () => diag("xhr upload arranca:", archivo.name);
+    xhr.onabort = () => diag("xhr abortado:", archivo.name);
+    xhr.onloadend = () => diag("xhr fin:", archivo.name, "status", xhr.status);
     xhr.onerror = () => {
+      diag("xhr ERROR de red:", archivo.name, "readyState", xhr.readyState);
       tarjeta.classList.add("error");
       meta.className = "meta malo";
       meta.textContent = "Fallo la conexion";
@@ -153,11 +176,22 @@ function subir(archivo) {
     // admite ASCII y los nombres vienen con tildes y espacios.
     xhr.setRequestHeader("x-nombre", encodeURIComponent(archivo.name));
     xhr.setRequestHeader("content-type", "application/octet-stream");
-    xhr.send(archivo);
+    try {
+      xhr.send(archivo);
+      diag("xhr.send ok:", archivo.name);
+    } catch (e) {
+      diag("xhr.send TIRO:", archivo.name, String(e));
+      throw e;
+    }
   });
 }
 
 // ------------------------------------------------------------------- lista
+// Se pide cada 5 s, pero la lista solo se redibuja si cambiaron los archivos:
+// redibujarla entera haria parpadear (y volver a pedir) las miniaturas. Si no
+// cambio nada, solo se actualiza el "hace X".
+let firmaLista = "";
+
 async function refrescar() {
   let archivos = [];
   try {
@@ -166,14 +200,24 @@ async function refrescar() {
     return;
   }
 
+  const firma = archivos.map((a) => `${a.nombre}|${a.bytes}|${a.fecha}`).join("\n");
+  if (firma === firmaLista) {
+    lista.querySelectorAll(".tarjeta").forEach((t, i) => {
+      const a = archivos[i];
+      if (a) t.querySelector(".meta").textContent = textoMeta(a);
+    });
+    return;
+  }
+  firmaLista = firma;
+
   lista.textContent = "";
   for (const a of archivos) {
     const tarjeta = document.createElement("div");
     tarjeta.className = "tarjeta";
     tarjeta.innerHTML =
       `<div class="fila">` +
-      `  <div><div class="nombre"></div><div class="meta"></div></div>` +
-      `  <div style="flex:1"></div>` +
+      `  <div class="mini"></div>` +
+      `  <div class="texto"><div class="nombre"></div><div class="meta"></div></div>` +
       `  <a class="chico" download>Bajar</a>` +
       `  <button class="chico borrar">Borrar</button>` +
       `</div>`;
@@ -181,11 +225,12 @@ async function refrescar() {
     // Lista cada 5 s, asi que el "hace X" se actualiza solo; la fecha exacta
     // queda en el tooltip.
     const meta = tarjeta.querySelector(".meta");
-    meta.textContent = `${tamano(a.bytes)} - ${hace(a.fecha)}`;
+    meta.textContent = textoMeta(a);
     meta.title = new Date(a.fecha).toLocaleString();
 
     const url = `/api/transferencias/${encodeURIComponent(a.nombre)}`;
     tarjeta.querySelector("a.chico").href = url;
+    ponerMiniatura(tarjeta.querySelector(".mini"), a, url);
 
     tarjeta.querySelector("button.borrar").onclick = async () => {
       if (!confirm(`¿Borrar ${a.nombre}?`)) return;
@@ -197,12 +242,48 @@ async function refrescar() {
   }
 }
 
+const textoMeta = (a) => `${tamano(a.bytes)} - ${hace(a.fecha)}`;
+
+const extension = (nombre) => (nombre.match(/\.([^.]+)$/)?.[1] || "").toUpperCase();
+
+// Imagen fija: el primer cuadro si es video (NO se reproduce, a proposito) y la
+// foto achicada si es imagen. La genera el server con ffmpeg una sola vez; la
+// URL lleva la fecha, asi que si el archivo cambia se pide la nueva.
+function ponerMiniatura(caja, a, url) {
+  const ext = extension(a.nombre);
+  if (a.tipo === "otro") {
+    caja.classList.add("sin");
+    caja.textContent = ext || "?";
+    return;
+  }
+  const img = document.createElement("img");
+  img.loading = "lazy";
+  img.alt = "";
+  img.src = `${url}/miniatura?v=${Math.round(a.fecha)}`;
+  img.onerror = () => {
+    img.remove();
+    caja.classList.add("sin");
+    caja.textContent = ext;
+  };
+  caja.append(img);
+  if (a.tipo === "video") {
+    const marca = document.createElement("span");
+    marca.className = "marca";
+    marca.textContent = ext;
+    caja.append(marca);
+  }
+}
+
 // ------------------------------------------------------------------ eventos
 document.getElementById("btnMedia").onclick = () => inputMedia.click();
 document.getElementById("btnArchivos").onclick = () => inputArchivos.click();
 
 for (const input of [inputMedia, inputArchivos]) {
+  input.onclick = () => diag("abre selector:", input.id);
+  input.oncancel = () => diag("selector cancelado:", input.id);
   input.onchange = () => {
+    diag("change:", input.id, [...input.files].map((f) =>
+      `${f.name} ${f.type || "sin-tipo"} ${f.size} B`));
     encolar(input.files);
     input.value = ""; // para poder elegir el mismo archivo otra vez
   };

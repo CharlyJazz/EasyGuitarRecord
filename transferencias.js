@@ -13,9 +13,65 @@
 // telefono: en *Ajustes -> Fotos -> Transferir a Mac o PC*, la opcion
 // "Automatico" convierte los HEVC a H.264 al exportarlos. Hay que ponerlo en
 // **"Conservar originales"**; desde aca no hay forma de impedirlo.
+import { spawn } from "child_process";
+import crypto from "crypto";
 import express from "express";
 import fs from "fs";
 import path from "path";
+
+const FFMPEG = process.env.FFMPEG || "ffmpeg";
+const VIDEO = new Set([".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".3gp"]);
+const IMAGEN = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".bmp", ".tif", ".tiff"]);
+const LADO = 240; // miniatura cuadrada (se recorta al centro), sobra para la lista del telefono
+
+export function tipoDe(nombre) {
+  const ext = path.extname(nombre).toLowerCase();
+  return VIDEO.has(ext) ? "video" : IMAGEN.has(ext) ? "imagen" : "otro";
+}
+
+// ffmpeg para todo (video e imagen, HEIC incluido): un solo camino. Del video se toma el PRIMER cuadro,
+// sin decodificar el resto. Máximo 2 ffmpeg a la vez: abrir la página con 30 videos no puede tumbar la PC.
+const enCurso = new Map(); // destino → Promise (dos pedidos del mismo archivo esperan al mismo ffmpeg)
+let activos = 0;
+const espera = [];
+function conCupo(tarea) {
+  return new Promise((resolve, reject) => {
+    const correr = () => {
+      activos += 1;
+      tarea().then(resolve, reject).finally(() => {
+        activos -= 1;
+        espera.shift()?.();
+      });
+    };
+    activos < 2 ? correr() : espera.push(correr);
+  });
+}
+
+function generarMiniatura(origen, destino) {
+  if (enCurso.has(destino)) return enCurso.get(destino);
+  const p = conCupo(() => new Promise((resolve, reject) => {
+    const tmp = `${destino}.${process.pid}.tmp.jpg`;
+    const ff = spawn(FFMPEG, [
+      "-v", "error", "-y", "-i", origen, "-frames:v", "1",
+      "-vf", `scale=${LADO}:${LADO}:force_original_aspect_ratio=increase,crop=${LADO}:${LADO}`,
+      "-q:v", "5", tmp,
+    ], { windowsHide: true });
+    let err = "";
+    ff.stderr.on("data", (d) => (err += d));
+    ff.on("error", (e) => reject(e));
+    ff.on("close", (code) => {
+      if (code === 0 && fs.existsSync(tmp)) {
+        fs.renameSync(tmp, destino);
+        resolve(destino);
+      } else {
+        fs.promises.unlink(tmp).catch(() => {});
+        reject(new Error(err.trim().split("\n").pop() || `ffmpeg salió con ${code}`));
+      }
+    });
+  })).finally(() => enCurso.delete(destino));
+  enCurso.set(destino, p);
+  return p;
+}
 
 // Un nombre que llega de afuera no se usa nunca tal cual: `../../` en el
 // nombre dejaria escribir o borrar cualquier archivo de la maquina.
@@ -48,7 +104,7 @@ export function montarTransferencias(app, { carpeta, log = () => {} }) {
       .filter((n) => !n.startsWith("."))
       .map((n) => {
         const st = fs.statSync(path.join(carpeta, n));
-        return { nombre: n, bytes: st.size, fecha: st.mtimeMs };
+        return { nombre: n, bytes: st.size, fecha: st.mtimeMs, tipo: tipoDe(n) };
       })
       .sort((a, b) => b.fecha - a.fecha);
     res.json(archivos);
@@ -107,6 +163,30 @@ export function montarTransferencias(app, { carpeta, log = () => {} }) {
     const ruta = path.join(carpeta, nombre);
     if (!fs.existsSync(ruta)) return res.sendStatus(404);
     res.download(ruta, nombre);
+  });
+
+  // Miniatura (JPEG cuadrado). Se cachea en `.miniaturas/` con un nombre que depende del archivo, su tamaño
+  // y su fecha: si el archivo cambia, se regenera sola. La carpeta empieza con punto, así que no aparece en
+  // la lista ni se sirve por /transferencias.
+  const MINIS = path.join(carpeta, ".miniaturas");
+  fs.mkdirSync(MINIS, { recursive: true });
+  app.get("/api/transferencias/:nombre/miniatura", async (req, res) => {
+    const nombre = nombreSeguro(req.params.nombre);
+    if (!nombre || tipoDe(nombre) === "otro") return res.sendStatus(404);
+    const ruta = path.join(carpeta, nombre);
+    if (!fs.existsSync(ruta)) return res.sendStatus(404);
+    const st = fs.statSync(ruta);
+    const clave = crypto.createHash("sha1").update(`${nombre}|${st.size}|${st.mtimeMs}`).digest("hex");
+    const destino = path.join(MINIS, `${clave}.jpg`);
+    try {
+      if (!fs.existsSync(destino)) await generarMiniatura(ruta, destino);
+      // La URL lleva la fecha (?v=), así que el navegador puede guardarla para siempre.
+      res.set("Cache-Control", "public, max-age=31536000, immutable");
+      res.sendFile(destino);
+    } catch (e) {
+      log("transferencia", `sin miniatura: ${nombre} (${e.message})`);
+      res.sendStatus(415);
+    }
   });
 
   app.delete("/api/transferencias/:nombre", (req, res) => {

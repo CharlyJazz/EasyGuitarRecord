@@ -281,7 +281,11 @@ const grabador = crearGrabador({
     if (e.estado === "guardado") {
       // metodo "crudo" = ffmpeg no estaba o fallo, y el archivo quedo
       // fragmentado: se abre en un reproductor pero un editor lo rechaza.
-      if (e.metodo === "crudo") {
+      if (e.alerta) {
+        // Imagen y audio de distinto largo (p. ej. la PC tomada por un render):
+        // no hay forma de sincronizarla despues. Queda fijo hasta el proximo aviso.
+        avisar(`TOMA ROTA: ${e.archivo} -- ${e.alerta}`, "malo", 0);
+      } else if (e.metodo === "crudo") {
         avisar(`Guardado SIN convertir: ${e.archivo} -- ${e.detalle}`, "malo");
       } else if (e.metodo === "remux") {
         // Fallo la recodificacion y quedo el archivo tal como llego: se abre en
@@ -293,7 +297,10 @@ const grabador = crearGrabador({
       }
       refrescarGaleria();
     } else if (e.estado === "procesando") {
-      avisar("Cerrando la toma...");
+      // Fijo hasta que llegue "guardado": el remux de una toma larga tarda
+      // 10-15 s, y si el aviso se borraba antes parecia que el pulgar no habia
+      // andado y se repetia (20:07 del 30/10: segunda toma de 5 s).
+      avisar("Guardando la toma...", "", 0);
     } else if (e.estado === "descartado") {
       avisar("Toma descartada", "malo");
     } else if (e.estado === "error") {
@@ -303,11 +310,23 @@ const grabador = crearGrabador({
 });
 
 let temporizadorAviso = null;
-function avisar(texto, tono = "") {
+// La confirmacion grande de un gesto: sale en el instante en que dispara, sin
+// esperar al servidor (cerrar una toma larga tarda 10-15 s).
+const confirmacion = document.getElementById("confirmacion");
+let temporizadorConfirmacion = null;
+function confirmar(texto, tono) {
+  confirmacion.textContent = texto;
+  confirmacion.className = `visible ${tono}`;
+  clearTimeout(temporizadorConfirmacion);
+  temporizadorConfirmacion = setTimeout(() => { confirmacion.className = tono; }, 1800);
+}
+
+// ms = 0: queda hasta el proximo aviso.
+function avisar(texto, tono = "", ms = 3500) {
   aviso.textContent = texto;
   aviso.className = `visible ${tono}`;
   clearTimeout(temporizadorAviso);
-  temporizadorAviso = setTimeout(() => { aviso.className = ""; }, 3500);
+  if (ms) temporizadorAviso = setTimeout(() => { aviso.className = ""; }, ms);
 }
 
 function pintarReloj() {
@@ -367,11 +386,30 @@ async function alGesto(nombre) {
       avisar("No hay video del telefono todavia", "malo");
       return;
     }
+    if (grabador.grabando) {
+      if (nombre === "pulgar_arriba") confirmar("✓ GUARDADA", "bueno");
+      else if (nombre === "pulgar_abajo") confirmar("✗ DESCARTADA", "malo");
+    }
     if (nombre === "pulgar_arriba") await cerrarYSeguir("guardar");
     else if (nombre === "pulgar_abajo") await cerrarYSeguir("descartar");
   } finally {
     ocupado = false;
   }
+}
+
+// Un pulgar arriba sobre una toma recien abierta es casi siempre el mismo
+// "guardar" repetido (la mano que vuelve a pasar, o no haber visto el aviso), y
+// guardaba tomas de 5 s. Solo para la mano: los botones y la tecla G guardan
+// siempre.
+const TOMA_MINIMA_GESTO_S = 10;
+
+function alGestoDeMano(nombre) {
+  if (nombre === "pulgar_arriba" && grabador.grabando && grabador.segundos < TOMA_MINIMA_GESTO_S) {
+    registrar(`accion pulgar_arriba ignorada: la toma lleva ${grabador.segundos.toFixed(1)} s`);
+    confirmar("Ya estaba guardada ✓", "neutro");
+    return;
+  }
+  return alGesto(nombre);
 }
 
 // Con video y sin pausa, siempre tiene que haber una toma corriendo. Este
@@ -404,7 +442,7 @@ async function arrancarGestos() {
   if (cargandoDetector) return;
   try {
     gestoTexto.textContent = "Gestos: cargando modelo...";
-    cargandoDetector = crearDetectorDeGestos({ video: remote, alGesto, alCambiarCandidato });
+    cargandoDetector = crearDetectorDeGestos({ video: remote, alGesto: alGestoDeMano, alCambiarCandidato });
     detector = await cargandoDetector;
     detector.arrancar();
     gestoTexto.textContent = "Gestos: listos";

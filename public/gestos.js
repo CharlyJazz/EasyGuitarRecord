@@ -64,6 +64,11 @@ function votosNecesarios(inferidosEnVentana) {
 // Despues de disparar ignoramos todo un rato: si no, un pulgar sostenido
 // dispararia doce veces por segundo.
 const ENFRIAMIENTO_MS = 1500;
+// Y para volver a valer, el gesto que disparo tiene que desaparecer de verdad.
+// Antes alcanzaba con que la ventana (vaciada al disparar) arrancara con un
+// cuadro sin pulgar, y el clasificador pierde cuadros sueltos todo el tiempo:
+// un pulgar sostenido guardaba dos o tres tomas, una cada ENFRIAMIENTO_MS.
+const REARME_MS = 1200;
 // Por debajo de esto el clasificador esta adivinando.
 const CONFIANZA_MINIMA = 0.45;
 const RESUMEN_MS = 1000;
@@ -160,6 +165,7 @@ export async function crearDetectorDeGestos({ video, alGesto, alCambiarCandidato
   const votos = [];            // { ts, nombre } de la ventana
   let bloqueadoHasta = 0;
   let yaDisparado = null;      // hay que soltar el gesto antes de repetirlo
+  let ultimoVistoDisparado = 0; // ultima vez que se vio, aunque sea un cuadro
   let ultimoAnunciado = null;
 
   // Para el resumen periodico del log.
@@ -310,8 +316,10 @@ export async function crearDetectorDeGestos({ video, alGesto, alCambiarCandidato
       alCambiarCandidato(ganador, Math.min(1, cuenta / necesarios, sostenido), crudo);
     }
 
-    // Se solto el gesto que ya habia disparado: ya puede volver a hacerse.
-    if (yaDisparado && ganador !== yaDisparado) yaDisparado = null;
+    // Se solto el gesto que ya habia disparado (REARME_MS sin verlo ni en un
+    // cuadro): ya puede volver a hacerse.
+    if (yaDisparado && crudo?.nombre === yaDisparado) ultimoVistoDisparado = ahora;
+    if (yaDisparado && ahora - ultimoVistoDisparado > REARME_MS) yaDisparado = null;
 
     if (ganador !== ultimoAnunciado) {
       ultimoAnunciado = ganador;
@@ -323,6 +331,7 @@ export async function crearDetectorDeGestos({ video, alGesto, alCambiarCandidato
     if (yaDisparado === ganador) return;
 
     yaDisparado = ganador;
+    ultimoVistoDisparado = ahora;
     bloqueadoHasta = ahora + ENFRIAMIENTO_MS;
     votos.length = 0;   // la ventana ya se uso; la siguiente empieza limpia
     registrar(`gestos: DISPARA ${ganador} (${cuenta}/${necesarios} votos${crudo ? `, ${crudo.categoria} ${crudo.score.toFixed(2)}` : ""})`);
